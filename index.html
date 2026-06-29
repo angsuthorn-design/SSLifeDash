@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Siamsport Life Performance Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    :root{
+      --bg:#f5f7fb; --card:#ffffff; --text:#14213d; --muted:#667085;
+      --line:#e6eaf0; --good:#067647; --bad:#b42318; --warn:#b54708;
+      --accent:#1d4ed8;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Arial,"Noto Sans Thai",sans-serif;background:var(--bg);color:var(--text)}
+    .app{max-width:1440px;margin:auto;padding:24px}
+    .header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:20px}
+    h1{font-size:28px;margin:0 0 6px}
+    .sub{color:var(--muted);font-size:14px}
+    .controls{display:flex;gap:10px;flex-wrap:wrap}
+    select,input,button{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:white;font-size:14px}
+    button{cursor:pointer;font-weight:700}
+    .primary{background:var(--accent);color:white;border-color:var(--accent)}
+    .grid{display:grid;gap:16px}
+    .kpis{grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:16px}
+    .two{grid-template-columns:2fr 1fr;margin-bottom:16px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 2px 8px rgba(16,24,40,.04)}
+    .kpi-label{color:var(--muted);font-size:13px;margin-bottom:8px}
+    .kpi-value{font-size:28px;font-weight:800}
+    .delta{margin-top:8px;font-size:13px;font-weight:700}
+    .good{color:var(--good)} .bad{color:var(--bad)} .warn{color:var(--warn)}
+    .section-title{font-size:17px;font-weight:800;margin:0 0 14px}
+    canvas{max-height:330px}
+    table{width:100%;border-collapse:collapse;font-size:14px}
+    th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+    th{color:var(--muted);font-size:12px;text-transform:uppercase}
+    .pill{display:inline-block;border-radius:999px;padding:5px 9px;font-size:12px;font-weight:800}
+    .scale{background:#ecfdf3;color:#067647}.watch{background:#fff7ed;color:#b54708}
+    .optimize{background:#eff6ff;color:#1d4ed8}.stop{background:#fef3f2;color:#b42318}
+    .upload{border:1px dashed #98a2b3;border-radius:14px;padding:20px;text-align:center;background:#fafafa}
+    .small{font-size:12px;color:var(--muted)}
+    .tabs{display:flex;gap:8px;margin:4px 0 16px}
+    .tab{background:white}
+    .tab.active{background:#111827;color:white}
+    @media(max-width:1000px){.kpis{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}}
+    @media(max-width:640px){.app{padding:14px}.header{flex-direction:column}.kpis{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div>
+      <h1>Siamsport Life Performance Dashboard</h1>
+      <div class="sub">Monitor daily & weekly performance across TikTok, Facebook and Instagram</div>
+    </div>
+    <div class="controls">
+      <select id="platformFilter">
+        <option value="all">All Platforms</option>
+        <option value="TikTok">TikTok</option>
+        <option value="Facebook">Facebook</option>
+        <option value="Instagram">Instagram</option>
+      </select>
+      <select id="periodFilter">
+        <option value="7">Last 7 Days</option>
+        <option value="14">Last 14 Days</option>
+        <option value="28" selected>Last 28 Days</option>
+      </select>
+      <button class="primary" onclick="document.getElementById('imageFile').click()">Upload Screenshot</button>
+      <input id="imageFile" type="file" accept="image/png,image/jpeg,image/webp" style="display:none"/>
+      <button onclick="document.getElementById('csvFile').click()">Upload CSV</button>
+      <input id="csvFile" type="file" accept=".csv" style="display:none"/>
+      <button onclick="downloadTemplate()">CSV Template</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-mode="daily">Daily</button>
+    <button class="tab" data-mode="weekly">Weekly</button>
+  </div>
+
+  <div class="grid kpis">
+    <div class="card"><div class="kpi-label">Followers</div><div class="kpi-value" id="followers">-</div><div class="delta" id="followersDelta"></div></div>
+    <div class="card"><div class="kpi-label">New Followers</div><div class="kpi-value" id="newFollowers">-</div><div class="delta" id="newFollowersDelta"></div></div>
+    <div class="card"><div class="kpi-label">Views / Reach</div><div class="kpi-value" id="views">-</div><div class="delta" id="viewsDelta"></div></div>
+    <div class="card"><div class="kpi-label">Engagement Rate</div><div class="kpi-value" id="er">-</div><div class="delta" id="erDelta"></div></div>
+    <div class="card"><div class="kpi-label">Posts Published</div><div class="kpi-value" id="posts">-</div><div class="delta" id="postsDelta"></div></div>
+  </div>
+
+  <div class="grid two">
+    <div class="card">
+      <div class="section-title">Performance Trend</div>
+      <canvas id="trendChart"></canvas>
+    </div>
+    <div class="card">
+      <div class="section-title">Platform Contribution</div>
+      <canvas id="platformChart"></canvas>
+    </div>
+  </div>
+
+  <div class="grid two">
+    <div class="card">
+      <div class="section-title">Top Content</div>
+      <div style="overflow:auto"><table>
+        <thead><tr><th>Post</th><th>Platform</th><th>Pillar</th><th>Views</th><th>ER</th><th>Status</th></tr></thead>
+        <tbody id="topContent"></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="section-title">Content Pillar Performance</div>
+      <div style="overflow:auto"><table>
+        <thead><tr><th>Pillar</th><th>Avg Views</th><th>ER</th></tr></thead>
+        <tbody id="pillarTable"></tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="section-title">Import from Screenshot</div>
+    <div class="upload">
+      <strong>แคปรูปหน้า Analytics แล้วอัปโหลดได้เลย</strong>
+      <div class="small" style="margin-top:8px">ระบบจะอ่าน Views, Likes, Comments, Shares, Saves และ Followers จากรูป จากนั้นให้ตรวจแก้ก่อนบันทึก</div>
+      <div style="margin-top:14px">
+        <button class="primary" onclick="document.getElementById('imageFile').click()">เลือกรูป Screenshot</button>
+      </div>
+      <div id="ocrStatus" class="small" style="margin-top:12px"></div>
+    </div>
+
+    <div id="ocrReview" style="display:none;margin-top:18px">
+      <div class="grid two">
+        <div>
+          <img id="imagePreview" alt="Screenshot preview" style="max-width:100%;border:1px solid var(--line);border-radius:12px"/>
+          <div class="small" style="margin-top:8px">ควรแคปให้เห็นชื่อ metric และตัวเลขชัดเจนในภาพเดียว</div>
+        </div>
+        <div>
+          <div class="section-title">ตรวจข้อมูลก่อนบันทึก</div>
+          <div class="grid" style="grid-template-columns:1fr 1fr">
+            <label class="small">Date<input id="fDate" type="date" style="width:100%;margin-top:5px"></label>
+            <label class="small">Platform
+              <select id="fPlatform" style="width:100%;margin-top:5px">
+                <option>TikTok</option><option>Instagram</option><option>Facebook</option>
+              </select>
+            </label>
+            <label class="small">Caption<input id="fCaption" placeholder="ชื่อโพสต์ / เนื้อหา" style="width:100%;margin-top:5px"></label>
+            <label class="small">Content Pillar<input id="fPillar" placeholder="Running / Fitness / Wellness" style="width:100%;margin-top:5px"></label>
+            <label class="small">Views<input id="fViews" type="number" min="0" style="width:100%;margin-top:5px"></label>
+            <label class="small">Likes<input id="fLikes" type="number" min="0" style="width:100%;margin-top:5px"></label>
+            <label class="small">Comments<input id="fComments" type="number" min="0" style="width:100%;margin-top:5px"></label>
+            <label class="small">Shares<input id="fShares" type="number" min="0" style="width:100%;margin-top:5px"></label>
+            <label class="small">Saves<input id="fSaves" type="number" min="0" style="width:100%;margin-top:5px"></label>
+            <label class="small">Followers<input id="fFollowers" type="number" min="0" style="width:100%;margin-top:5px"></label>
+            <label class="small">New Followers<input id="fNewFollowers" type="number" min="0" style="width:100%;margin-top:5px"></label>
+          </div>
+          <button class="primary" style="margin-top:14px;width:100%" onclick="saveScreenshotData()">บันทึกเข้า Dashboard</button>
+        </div>
+      </div>
+      <details style="margin-top:12px">
+        <summary class="small">ดูข้อความที่ระบบอ่านจากรูป</summary>
+        <pre id="ocrText" style="white-space:pre-wrap;background:#f8fafc;border:1px solid var(--line);padding:12px;border-radius:10px;font-size:12px"></pre>
+      </details>
+    </div>
+
+    <div class="small" style="margin-top:16px">
+      ยังสามารถใช้ CSV ได้สำหรับการนำเข้าหลายโพสต์พร้อมกัน
+      <span id="uploadStatus"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+const mockData = [
+  {date:"2026-06-02",platform:"TikTok",post_id:"t1",caption:"เทคนิควอร์มอัพก่อนเล่นเทนนิส",pillar:"Tennis",views:98000,likes:7200,comments:210,shares:980,saves:450,followers:120300,new_followers:520},
+  {date:"2026-06-04",platform:"Instagram",post_id:"i1",caption:"3 ท่าแก้ออฟฟิศซินโดรม",pillar:"Wellness",views:44000,likes:3900,comments:115,shares:520,saves:870,followers:85400,new_followers:240},
+  {date:"2026-06-06",platform:"Facebook",post_id:"f1",caption:"เบื้องหลังนักวิ่งมือใหม่",pillar:"Running",views:71000,likes:4600,comments:180,shares:760,saves:210,followers:205000,new_followers:190},
+  {date:"2026-06-09",platform:"TikTok",post_id:"t2",caption:"ลอง HYROX ครั้งแรก",pillar:"Fitness",views:185000,likes:14200,comments:620,shares:2700,saves:1600,followers:121800,new_followers:1500},
+  {date:"2026-06-11",platform:"Instagram",post_id:"i2",caption:"นักกีฬากินอะไรหลังซ้อม",pillar:"Nutrition",views:52000,likes:4100,comments:142,shares:610,saves:990,followers:85820,new_followers:420},
+  {date:"2026-06-13",platform:"Facebook",post_id:"f2",caption:"เรื่องจริงของคนเริ่มวิ่ง",pillar:"Running",views:83000,likes:5400,comments:260,shares:900,saves:310,followers:205350,new_followers:350},
+  {date:"2026-06-16",platform:"TikTok",post_id:"t3",caption:"ตีพาเดลครั้งแรกยากไหม",pillar:"Padel",views:132000,likes:10100,comments:420,shares:1700,saves:940,followers:122720,new_followers:920},
+  {date:"2026-06-18",platform:"Instagram",post_id:"i3",caption:"Morning routine สายกีฬา",pillar:"Lifestyle",views:61000,likes:4800,comments:150,shares:690,saves:1130,followers:86210,new_followers:390},
+  {date:"2026-06-20",platform:"Facebook",post_id:"f3",caption:"5 รองเท้าวิ่งสำหรับมือใหม่",pillar:"Running",views:96000,likes:6200,comments:330,shares:1400,saves:520,followers:205880,new_followers:530},
+  {date:"2026-06-22",platform:"TikTok",post_id:"t4",caption:"เทรนเนอร์สอนปั้นหุ่น 30 วัน",pillar:"Fitness",views:248000,likes:19400,comments:880,shares:3600,saves:2500,followers:124900,new_followers:2180},
+  {date:"2026-06-24",platform:"Instagram",post_id:"i4",caption:"เทนนิสลุควันนี้",pillar:"Tennis",views:69000,likes:5900,comments:210,shares:760,saves:1220,followers:86710,new_followers:500},
+  {date:"2026-06-27",platform:"Facebook",post_id:"f4",caption:"บทเรียนจากนักกีฬามืออาชีพ",pillar:"Athlete Story",views:108000,likes:7100,comments:390,shares:1800,saves:640,followers:206620,new_followers:740}
+];
+
+let data = [...mockData];
+let mode = "daily";
+let trendChart, platformChart;
+
+function fmt(n){ return Intl.NumberFormat("en",{notation:"compact",maximumFractionDigits:1}).format(n||0); }
+function pct(n){ return `${(n||0).toFixed(1)}%`; }
+function engagement(r){ return (+r.likes||0)+(+r.comments||0)+(+r.shares||0)+(+r.saves||0); }
+function er(r){ return (+r.views||0)>0 ? engagement(r)/(+r.views)*100 : 0; }
+function dateKey(s){ return new Date(s+"T00:00:00"); }
+
+function filtered(){
+  const p=document.getElementById("platformFilter").value;
+  const days=+document.getElementById("periodFilter").value;
+  const maxDate = new Date(Math.max(...data.map(x=>dateKey(x.date))));
+  const minDate = new Date(maxDate); minDate.setDate(maxDate.getDate()-days+1);
+  return data.filter(x=>(p==="all"||x.platform===p)&&dateKey(x.date)>=minDate);
+}
+
+function compareChange(cur,prev){
+  if(!prev) return {text:"No comparison",cls:"warn"};
+  const d=(cur-prev)/prev*100;
+  return {text:`${d>=0?"▲":"▼"} ${Math.abs(d).toFixed(1)}% vs previous`,cls:d>=0?"good":"bad"};
+}
+
+function setKpi(id,value,delta){
+  document.getElementById(id).textContent=value;
+  const el=document.getElementById(id+"Delta"); el.textContent=delta.text; el.className="delta "+delta.cls;
+}
+
+function aggregate(rows){
+  return rows.reduce((a,r)=>({
+    views:a.views+(+r.views||0),
+    eng:a.eng+engagement(r),
+    nf:a.nf+(+r.new_followers||0),
+    posts:a.posts+1,
+    followers:Math.max(a.followers,+r.followers||0)
+  }),{views:0,eng:0,nf:0,posts:0,followers:0});
+}
+
+function render(){
+  const rows=filtered().sort((a,b)=>dateKey(a.date)-dateKey(b.date));
+  const midpoint=Math.floor(rows.length/2);
+  const prev=aggregate(rows.slice(0,midpoint)), cur=aggregate(rows.slice(midpoint));
+  const current=aggregate(rows);
+  setKpi("followers",fmt(current.followers),compareChange(cur.followers,prev.followers));
+  setKpi("newFollowers",fmt(current.nf),compareChange(cur.nf,prev.nf));
+  setKpi("views",fmt(current.views),compareChange(cur.views,prev.views));
+  const curER=cur.views?cur.eng/cur.views*100:0, prevER=prev.views?prev.eng/prev.views*100:0;
+  setKpi("er",pct(current.views?current.eng/current.views*100:0),compareChange(curER,prevER));
+  setKpi("posts",current.posts,compareChange(cur.posts,prev.posts));
+  renderTrend(rows); renderPlatforms(rows); renderTop(rows); renderPillars(rows);
+}
+
+function renderTrend(rows){
+  const groups={};
+  rows.forEach(r=>{
+    let key=r.date;
+    if(mode==="weekly"){
+      const d=dateKey(r.date), monday=new Date(d); monday.setDate(d.getDate()-((d.getDay()+6)%7));
+      key=monday.toISOString().slice(0,10);
+    }
+    groups[key]??={views:0,eng:0}; groups[key].views+=+r.views||0; groups[key].eng+=engagement(r);
+  });
+  const labels=Object.keys(groups).sort();
+  const values=labels.map(k=>groups[k].views);
+  if(trendChart)trendChart.destroy();
+  trendChart=new Chart(document.getElementById("trendChart"),{
+    type:"line",data:{labels,datasets:[{label:"Views",data:values,tension:.3,fill:false}]},
+    options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}
+  });
+}
+
+function renderPlatforms(rows){
+  const groups={}; rows.forEach(r=>groups[r.platform]=(groups[r.platform]||0)+(+r.views||0));
+  if(platformChart)platformChart.destroy();
+  platformChart=new Chart(document.getElementById("platformChart"),{
+    type:"doughnut",data:{labels:Object.keys(groups),datasets:[{data:Object.values(groups)}]},
+    options:{responsive:true,plugins:{legend:{position:"bottom"}}}
+  });
+}
+
+function status(r,avg){
+  const idx=(+r.views||0)/(avg||1);
+  if(idx>=1.3)return ["SCALE","scale"];
+  if(idx>=1.0)return ["WATCH","watch"];
+  if(idx>=0.7)return ["OPTIMIZE","optimize"];
+  return ["STOP","stop"];
+}
+
+function renderTop(rows){
+  const avg=rows.reduce((s,r)=>s+(+r.views||0),0)/(rows.length||1);
+  const top=[...rows].sort((a,b)=>(+b.views)-(+a.views)).slice(0,8);
+  document.getElementById("topContent").innerHTML=top.map(r=>{
+    const st=status(r,avg);
+    return `<tr><td><strong>${r.caption||"-"}</strong><div class="small">${r.date}</div></td><td>${r.platform}</td><td>${r.pillar||"-"}</td><td>${fmt(r.views)}</td><td>${pct(er(r))}</td><td><span class="pill ${st[1]}">${st[0]}</span></td></tr>`;
+  }).join("");
+}
+
+function renderPillars(rows){
+  const g={};
+  rows.forEach(r=>{const k=r.pillar||"Uncategorized";g[k]??={views:0,eng:0,n:0};g[k].views+=+r.views||0;g[k].eng+=engagement(r);g[k].n++;});
+  document.getElementById("pillarTable").innerHTML=Object.entries(g).sort((a,b)=>b[1].views/b[1].n-a[1].views/a[1].n).map(([k,v])=>
+    `<tr><td><strong>${k}</strong></td><td>${fmt(v.views/v.n)}</td><td>${pct(v.views?v.eng/v.views*100:0)}</td></tr>`
+  ).join("");
+}
+
+function parseCSV(text){
+  const lines=text.trim().split(/\r?\n/);
+  const headers=lines[0].split(",").map(x=>x.trim());
+  return lines.slice(1).filter(Boolean).map(line=>{
+    const vals=line.split(",");
+    const o={}; headers.forEach((h,i)=>o[h]=(vals[i]??"").trim());
+    ["views","likes","comments","shares","saves","followers","new_followers"].forEach(k=>o[k]=Number(o[k]||0));
+    return o;
+  });
+}
+
+
+function normalizeNumber(raw){
+  if(raw===undefined || raw===null) return 0;
+  let s=String(raw).replace(/,/g,"").trim().toUpperCase();
+  const m=s.match(/([\d.]+)\s*([KMB]?)/);
+  if(!m) return 0;
+  let n=parseFloat(m[1]);
+  if(m[2]==="K") n*=1000;
+  if(m[2]==="M") n*=1000000;
+  if(m[2]==="B") n*=1000000000;
+  return Math.round(n);
+}
+
+function findMetric(text, labels){
+  const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  for(const line of lines){
+    const lower=line.toLowerCase();
+    for(const label of labels){
+      if(lower.includes(label.toLowerCase())){
+        const after=line.slice(lower.indexOf(label.toLowerCase())+label.length);
+        const m=(after+" "+line).match(/[\d,.]+\s*[KMB]?/i);
+        if(m) return normalizeNumber(m[0]);
+      }
+    }
+  }
+  return 0;
+}
+
+function detectPlatform(text){
+  const s=text.toLowerCase();
+  if(s.includes("tiktok") || s.includes("video views")) return "TikTok";
+  if(s.includes("instagram") || s.includes("accounts reached")) return "Instagram";
+  if(s.includes("facebook") || s.includes("page insights")) return "Facebook";
+  return "TikTok";
+}
+
+function fillReview(text){
+  document.getElementById("fDate").value=new Date().toISOString().slice(0,10);
+  document.getElementById("fPlatform").value=detectPlatform(text);
+  document.getElementById("fViews").value=findMetric(text,["video views","views","plays","reach","accounts reached"]);
+  document.getElementById("fLikes").value=findMetric(text,["likes","ถูกใจ"]);
+  document.getElementById("fComments").value=findMetric(text,["comments","ความคิดเห็น"]);
+  document.getElementById("fShares").value=findMetric(text,["shares","shared","แชร์"]);
+  document.getElementById("fSaves").value=findMetric(text,["saves","saved","บันทึก"]);
+  document.getElementById("fFollowers").value=findMetric(text,["total followers","followers","ผู้ติดตาม"]);
+  document.getElementById("fNewFollowers").value=findMetric(text,["new followers","follows","ผู้ติดตามใหม่"]);
+  document.getElementById("ocrText").textContent=text;
+  document.getElementById("ocrReview").style.display="block";
+}
+
+document.getElementById("imageFile").addEventListener("change", async e=>{
+  const file=e.target.files[0]; if(!file)return;
+  const status=document.getElementById("ocrStatus");
+  const preview=document.getElementById("imagePreview");
+  preview.src=URL.createObjectURL(file);
+  status.textContent="กำลังอ่านข้อความจากรูป...";
+  try{
+    const result=await Tesseract.recognize(file,"eng+tha",{
+      logger:m=>{
+        if(m.status==="recognizing text"){
+          status.textContent=`กำลังอ่านข้อความ ${Math.round((m.progress||0)*100)}%`;
+        }
+      }
+    });
+    fillReview(result.data.text||"");
+    status.textContent="อ่านรูปเรียบร้อย กรุณาตรวจตัวเลขก่อนบันทึก";
+  }catch(err){
+    status.textContent="อ่านรูปไม่สำเร็จ กรุณากรอกตัวเลขในช่องตรวจข้อมูลด้วยตนเอง";
+    fillReview("");
+  }
+});
+
+function saveScreenshotData(){
+  const row={
+    date:document.getElementById("fDate").value || new Date().toISOString().slice(0,10),
+    platform:document.getElementById("fPlatform").value,
+    post_id:"image_"+Date.now(),
+    caption:document.getElementById("fCaption").value || "Imported from screenshot",
+    pillar:document.getElementById("fPillar").value || "Uncategorized",
+    views:+document.getElementById("fViews").value||0,
+    likes:+document.getElementById("fLikes").value||0,
+    comments:+document.getElementById("fComments").value||0,
+    shares:+document.getElementById("fShares").value||0,
+    saves:+document.getElementById("fSaves").value||0,
+    followers:+document.getElementById("fFollowers").value||0,
+    new_followers:+document.getElementById("fNewFollowers").value||0
+  };
+  data.push(row);
+  document.getElementById("ocrStatus").textContent="บันทึกข้อมูลเข้า Dashboard แล้ว";
+  render();
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+
+
+document.getElementById("csvFile").addEventListener("change",e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    try{
+      const imported=parseCSV(reader.result);
+      const required=["date","platform","post_id","caption","pillar","views","likes","comments","shares","saves","followers","new_followers"];
+      const missing=required.filter(k=>!(k in imported[0]));
+      if(missing.length)throw new Error("Missing columns: "+missing.join(", "));
+      data=imported;
+      document.getElementById("uploadStatus").textContent=`นำเข้าเรียบร้อย ${imported.length} แถว`;
+      render();
+    }catch(err){document.getElementById("uploadStatus").textContent="เกิดข้อผิดพลาด: "+err.message}
+  };
+  reader.readAsText(f,"UTF-8");
+});
+
+document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
+  document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));
+  btn.classList.add("active"); mode=btn.dataset.mode; render();
+});
+document.getElementById("platformFilter").onchange=render;
+document.getElementById("periodFilter").onchange=render;
+
+function downloadTemplate(){
+  const csv=`date,platform,post_id,caption,pillar,views,likes,comments,shares,saves,followers,new_followers
+2026-06-29,TikTok,tiktok_001,ตัวอย่างคอนเทนต์,Running,100000,8000,250,1200,500,125000,850`;
+  const b=new Blob([csv],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="siamsport_life_template.csv";a.click();
+}
+render();
+</script>
+</body>
+</html>
